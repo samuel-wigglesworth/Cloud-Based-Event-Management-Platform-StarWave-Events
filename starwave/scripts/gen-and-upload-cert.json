@@ -1,0 +1,9 @@
+{
+  "commands": [
+    "mkdir -p /tmp/cert",
+    "cd /tmp/cert",
+    "openssl req -x509 -nodes -days 365 -newkey rsa:2048 -keyout server.key -out server.crt -subj '/CN=app-cms-alb-296550420.us-east-1.elb.amazonaws.com'",
+    "aws iam upload-server-certificate --server-certificate-name starwave-alb-cert --certificate-body file://server.crt --private-key file://server.key --region us-east-1",
+    "rm -rf /tmp/cert"
+  ]
+}
