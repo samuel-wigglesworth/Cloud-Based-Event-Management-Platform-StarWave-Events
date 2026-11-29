@@ -1,0 +1,410 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>StarWave Events</title>
+  <link rel="stylesheet" href="/css/styles.css">
+</head>
+<body>
+  <div class="content-wrapper">
+    <header class="navbar">
+      <div class="nav-container">
+        <a href="#" class="brand" onclick="switchTab('events'); return false;">
+          <span class="brand-title">StarWave Events</span>
+        </a>
+
+        <nav class="nav-links">
+          <button class="nav-link active" id="tab-btn-events" onclick="switchTab('events')">Events</button>
+          <button class="nav-link" id="tab-btn-schedules" onclick="switchTab('schedules')">Schedule</button>
+          <button class="nav-link" id="tab-btn-bookings" onclick="switchTab('bookings')">Passes & Attendees</button>
+          <button class="nav-link" id="tab-btn-media" onclick="switchTab('media')">Media Assets</button>
+        </nav>
+
+        <div class="nav-actions">
+          <button class="btn btn-secondary btn-sm" id="admin-login-btn" onclick="openAdminLoginModal()">Sign In</button>
+          <button class="btn btn-primary" onclick="openCreateEventModal()">+ Create Event</button>
+        </div>
+      </div>
+    </header>
+
+    <main class="main-container">
+      <!-- TAB 1: Events -->
+      <section class="tab-content active" id="tab-events">
+        <div class="section-header">
+          <div>
+            <h1 class="section-title">Events</h1>
+            <p class="section-desc">Upcoming conferences and community gatherings</p>
+          </div>
+
+          <div class="controls-bar">
+            <input type="text" id="event-search-input" class="search-input" placeholder="Search by title or venue..." oninput="handleSearchInput()">
+            <div class="category-pills">
+              <button class="pill-btn active" onclick="filterCategory('All', this)">All</button>
+              <button class="pill-btn" onclick="filterCategory('Technology', this)">Technology</button>
+              <button class="pill-btn" onclick="filterCategory('Entertainment', this)">Entertainment</button>
+              <button class="pill-btn" onclick="filterCategory('Cloud Engineering', this)">Cloud Engineering</button>
+              <button class="pill-btn" onclick="filterCategory('Data Systems', this)">Data Systems</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="events-grid" id="events-grid"></div>
+      </section>
+
+      <!-- TAB 2: Schedules -->
+      <section class="tab-content" id="tab-schedules">
+        <div class="section-header">
+          <div>
+            <h1 class="section-title">Session Schedule</h1>
+            <p class="section-desc">Keynotes, technical tracks, and speaker lineups</p>
+          </div>
+
+          <div class="controls-bar">
+            <select id="schedule-event-select" class="form-control" onchange="loadEventSchedules(this.value)"></select>
+            <button class="btn btn-secondary" onclick="openAddSessionModal()">+ Add Session</button>
+          </div>
+        </div>
+
+        <div id="schedule-timeline-container"></div>
+      </section>
+
+      <!-- TAB 3: Bookings -->
+      <section class="tab-content" id="tab-bookings">
+        <div class="section-header">
+          <div>
+            <h1 class="section-title">Registrations</h1>
+            <p class="section-desc">Attendee verification and digital pass lookup</p>
+          </div>
+
+          <div class="controls-bar">
+            <input type="text" id="booking-ref-search" class="search-input" placeholder="Booking Ref (e.g. SW-2026-1001)">
+            <button class="btn btn-primary" onclick="lookupBookingPass()">Verify Pass</button>
+          </div>
+        </div>
+
+        <div id="verified-pass-container" style="display: none; margin-bottom: 2rem;"></div>
+
+        <div class="data-table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Reference</th>
+                <th>Attendee</th>
+                <th>Email</th>
+                <th>Event</th>
+                <th>Tier</th>
+                <th>Qty</th>
+                <th>Total</th>
+                <th>Status</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody id="bookings-table-body"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- TAB 4: Media -->
+      <section class="tab-content" id="tab-media">
+        <div class="section-header">
+          <div>
+            <h1 class="section-title">Media Storage</h1>
+            <p class="section-desc">Promotional posters and banners hosted on S3</p>
+          </div>
+
+          <button class="btn btn-primary" onclick="openMediaUploadModal()">Upload File</button>
+        </div>
+
+        <div class="media-stats-bar">
+          <div><strong>Bucket:</strong> <span id="media-s3-bucket-name">-</span></div>
+          <div><strong>Region:</strong> <span id="media-s3-region-text">-</span></div>
+          <div><strong>Total Stored:</strong> <span id="media-storage-mb">0 KB</span> (<span id="media-objects-count">0 items</span>)</div>
+        </div>
+
+        <div class="media-grid" id="media-assets-grid"></div>
+      </section>
+    </main>
+
+    <footer class="footer">
+      <div class="footer-content">
+        <span>StarWave Events Platform</span>
+        <span>Node.js / Express / AWS S3</span>
+      </div>
+    </footer>
+  </div>
+
+  <!-- Registration Modal -->
+  <div class="modal-overlay" id="registration-modal">
+    <div class="modal-container">
+      <div class="modal-header">
+        <h3 class="modal-title" id="reg-modal-title">Event Registration</h3>
+        <button class="modal-close-btn" onclick="closeModal('registration-modal')">&times;</button>
+      </div>
+      <div class="modal-body">
+        <form id="registration-form" onsubmit="handleRegistrationSubmit(event)">
+          <input type="hidden" id="reg-event-id">
+
+          <div class="form-group">
+            <label class="form-label">Full Name</label>
+            <input type="text" id="reg-full-name" class="form-control" required>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label">Email Address</label>
+            <input type="email" id="reg-email" class="form-control" required>
+          </div>
+
+          <div class="form-row">
+            <div class="form-group">
+              <label class="form-label">Company</label>
+              <input type="text" id="reg-company" class="form-control">
+            </div>
+            <div class="form-group">
+              <label class="form-label">Phone</label>
+              <input type="text" id="reg-phone" class="form-control">
+            </div>
+          </div>
+
+          <div class="form-row">
+            <div class="form-group">
+              <label class="form-label">Ticket Tier</label>
+              <select id="reg-ticket-tier" class="form-control" onchange="updateRegistrationPricing()">
+                <option value="General">General Admission</option>
+                <option value="VIP">VIP Pass</option>
+                <option value="Student">Student Pass</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label class="form-label">Quantity</label>
+              <input type="number" id="reg-quantity" class="form-control" min="1" max="10" value="1" onchange="updateRegistrationPricing()">
+            </div>
+          </div>
+
+          <div class="checkout-footer">
+            <div>
+              <span class="muted-label">Total:</span>
+              <strong id="reg-total-price-display">₹0.00</strong>
+            </div>
+            <button type="submit" class="btn btn-primary" id="reg-submit-btn">Complete Booking</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- Pass Modal -->
+  <div class="modal-overlay" id="pass-modal">
+    <div class="modal-container">
+      <div class="modal-header">
+        <h3 class="modal-title">Booking Confirmation</h3>
+        <button class="modal-close-btn" onclick="closeModal('pass-modal')">&times;</button>
+      </div>
+      <div class="modal-body" id="pass-modal-body"></div>
+    </div>
+  </div>
+
+  <!-- Create Event Modal -->
+  <div class="modal-overlay" id="create-event-modal">
+    <div class="modal-container">
+      <div class="modal-header">
+        <h3 class="modal-title">New Event</h3>
+        <button class="modal-close-btn" onclick="closeModal('create-event-modal')">&times;</button>
+      </div>
+      <div class="modal-body">
+        <form id="create-event-form" onsubmit="handleCreateEventSubmit(event)">
+          <div class="form-group">
+            <label class="form-label">Title</label>
+            <input type="text" id="new-event-title" class="form-control" required>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label">Tagline</label>
+            <input type="text" id="new-event-tagline" class="form-control">
+          </div>
+
+          <div class="form-row">
+            <div class="form-group">
+              <label class="form-label">Category</label>
+              <select id="new-event-category" class="form-control">
+                <option value="Technology">Technology</option>
+                <option value="Entertainment">Entertainment</option>
+                <option value="Cloud Engineering">Cloud Engineering</option>
+                <option value="Data Systems">Data Systems</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label class="form-label">Venue</label>
+              <input type="text" id="new-event-venue" class="form-control" required>
+            </div>
+          </div>
+
+          <div class="form-row">
+            <div class="form-group">
+              <label class="form-label">Start Date & Time</label>
+              <input type="datetime-local" id="new-event-start" class="form-control" required>
+            </div>
+            <div class="form-group">
+              <label class="form-label">End Date & Time</label>
+              <input type="datetime-local" id="new-event-end" class="form-control" required>
+            </div>
+          </div>
+
+          <div class="form-row">
+            <div class="form-group">
+              <label class="form-label">Capacity</label>
+              <input type="number" id="new-event-capacity" class="form-control" value="500" min="10">
+            </div>
+            <div class="form-group">
+              <label class="form-label">Price (₹)</label>
+              <input type="number" step="0.01" id="new-event-price" class="form-control" value="999.00">
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label">Poster URL</label>
+            <input type="url" id="new-event-poster" class="form-control" placeholder="https://...">
+          </div>
+
+          <div class="form-group">
+            <label class="form-label">Description</label>
+            <textarea id="new-event-desc" class="form-control" rows="3"></textarea>
+          </div>
+
+          <div class="modal-actions">
+            <button type="button" class="btn btn-secondary" onclick="closeModal('create-event-modal')">Cancel</button>
+            <button type="submit" class="btn btn-primary">Save Event</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- Add Session Modal -->
+  <div class="modal-overlay" id="add-session-modal">
+    <div class="modal-container">
+      <div class="modal-header">
+        <h3 class="modal-title">Add Session</h3>
+        <button class="modal-close-btn" onclick="closeModal('add-session-modal')">&times;</button>
+      </div>
+      <div class="modal-body">
+        <form id="add-session-form" onsubmit="handleAddSessionSubmit(event)">
+          <input type="hidden" id="session-event-id">
+
+          <div class="form-group">
+            <label class="form-label">Session Title</label>
+            <input type="text" id="session-title-input" class="form-control" required>
+          </div>
+
+          <div class="form-row">
+            <div class="form-group">
+              <label class="form-label">Track</label>
+              <input type="text" id="session-track-input" class="form-control" placeholder="Main Stage">
+            </div>
+            <div class="form-group">
+              <label class="form-label">Room / Location</label>
+              <input type="text" id="session-room-input" class="form-control" placeholder="Hall 1">
+            </div>
+          </div>
+
+          <div class="form-row">
+            <div class="form-group">
+              <label class="form-label">Speaker</label>
+              <input type="text" id="session-speaker-input" class="form-control">
+            </div>
+            <div class="form-group">
+              <label class="form-label">Role</label>
+              <input type="text" id="session-role-input" class="form-control">
+            </div>
+          </div>
+
+          <div class="form-row">
+            <div class="form-group">
+              <label class="form-label">Start Time</label>
+              <input type="text" id="session-start-time" class="form-control" required placeholder="09:00 AM">
+            </div>
+            <div class="form-group">
+              <label class="form-label">End Time</label>
+              <input type="text" id="session-end-time" class="form-control" required placeholder="10:15 AM">
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label">Description</label>
+            <textarea id="session-desc-input" class="form-control" rows="3"></textarea>
+          </div>
+
+          <div class="modal-actions">
+            <button type="button" class="btn btn-secondary" onclick="closeModal('add-session-modal')">Cancel</button>
+            <button type="submit" class="btn btn-primary">Save Session</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- Media Upload Modal -->
+  <div class="modal-overlay" id="upload-media-modal">
+    <div class="modal-container">
+      <div class="modal-header">
+        <h3 class="modal-title">Upload Asset</h3>
+        <button class="modal-close-btn" onclick="closeModal('upload-media-modal')">&times;</button>
+      </div>
+      <div class="modal-body">
+        <form id="upload-media-form" onsubmit="handleMediaUploadSubmit(event)">
+          <div class="form-group">
+            <label class="form-label">Event</label>
+            <select id="upload-event-id-select" class="form-control">
+              <option value="">General Media</option>
+            </select>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label">Title</label>
+            <input type="text" id="upload-asset-title" class="form-control" required>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label">File</label>
+            <input type="file" id="upload-file-input" class="form-control" required accept="image/*,video/*">
+          </div>
+
+          <div class="modal-actions">
+            <button type="button" class="btn btn-secondary" onclick="closeModal('upload-media-modal')">Cancel</button>
+            <button type="submit" class="btn btn-primary" id="upload-submit-btn">Upload</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- Sign In Modal -->
+  <div class="modal-overlay" id="login-modal">
+    <div class="modal-container" style="max-width: 440px;">
+      <div class="modal-header">
+        <h3 class="modal-title">Sign In</h3>
+        <button class="modal-close-btn" onclick="closeModal('login-modal')">&times;</button>
+      </div>
+      <div class="modal-body">
+        <form id="login-form" onsubmit="handleLoginSubmit(event)">
+          <div class="form-group">
+            <label class="form-label">Email Address</label>
+            <input type="email" id="login-email" class="form-control" value="admin@techinnovations.com" required>
+          </div>
+          <div class="form-group">
+            <label class="form-label">Password</label>
+            <input type="password" id="login-password" class="form-control" value="Admin@12345" required>
+          </div>
+          <div id="login-status-msg" style="display:none; font-size: 0.85rem; margin-bottom: 1rem;"></div>
+          <div class="modal-actions">
+            <button type="button" class="btn btn-secondary" onclick="closeModal('login-modal')">Cancel</button>
+            <button type="submit" class="btn btn-primary" id="login-submit-btn">Sign In</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <script src="/js/app.js"></script>
+</body>
+</html>
