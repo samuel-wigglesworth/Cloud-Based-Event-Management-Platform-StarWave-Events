@@ -1,0 +1,117 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >
+  StarWave Events - Cloud-Based Event Management Platform
+  Infrastructure-as-Code Template (EC2 / Elastic Beanstalk, S3, CloudFront, RDS MySQL)
+
+Parameters:
+  EnvironmentName:
+    Type: String
+    Default: production
+    Description: Environment stage tag (production, staging, dev)
+
+  DBMasterUsername:
+    Type: String
+    Default: starwaveadmin
+    Description: Master username for Amazon RDS MySQL database
+
+  DBMasterPassword:
+    Type: String
+    NoEcho: true
+    MinLength: 8
+    Default: StarWave2026SecurePass
+    Description: Master password for Amazon RDS MySQL database
+
+  DBInstanceClass:
+    Type: String
+    Default: db.t3.micro
+    AllowedValues: [db.t3.micro, db.t3.small, db.t3.medium]
+    Description: Database instance class for Amazon RDS
+
+Resources:
+
+  # -------------------------------------------------------------
+  # S3 BUCKET FOR EVENT MEDIA & DIGITAL PROMOTIONS
+  # -------------------------------------------------------------
+  MediaBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub "starwave-media-${AWS::AccountId}-${AWS::Region}"
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: false
+        IgnorePublicAcls: false
+        BlockPublicPolicy: false
+        RestrictPublicBuckets: false
+      CorsConfiguration:
+        CorsRules:
+          - AllowedHeaders: ["*"]
+            AllowedMethods: [GET, PUT, POST, HEAD]
+            AllowedOrigins: ["*"]
+            MaxAge: 3000
+
+  MediaBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref MediaBucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: PublicReadGetObject
+            Effect: Allow
+            Principal: "*"
+            Action: "s3:GetObject"
+            Resource: !Sub "arn:aws:s3:::${MediaBucket}/*"
+
+  # -------------------------------------------------------------
+  # CLOUDFRONT CDN DISTRIBUTION
+  # -------------------------------------------------------------
+  MediaCDN:
+    Type: AWS::CloudFront::Distribution
+    Properties:
+      DistributionConfig:
+        Comment: StarWave Events Promotional Media CDN
+        Enabled: true
+        HttpVersion: http2
+        PriceClass: PriceClass_100
+        Origins:
+          - Id: S3Origin
+            DomainName: !GetAtt MediaBucket.RegionalDomainName
+            CustomOriginConfig:
+              HTTPPort: 80
+              HTTPSPort: 443
+              OriginProtocolPolicy: https-only
+              OriginSSLProtocols: [TLSv1.2]
+        DefaultCacheBehavior:
+          TargetOriginId: S3Origin
+          ViewerProtocolPolicy: redirect-to-https
+          AllowedMethods: [GET, HEAD, OPTIONS]
+          CachedMethods: [GET, HEAD, OPTIONS]
+          ForwardedValues:
+            QueryString: false
+            Cookies:
+              Forward: none
+            Headers: [Origin]
+          DefaultTTL: 86400
+          MaxTTL: 31536000
+          MinTTL: 0
+
+  # -------------------------------------------------------------
+  # ELASTIC BEANSTALK APPLICATION
+  # -------------------------------------------------------------
+  EBApplication:
+    Type: AWS::ElasticBeanstalk::Application
+    Properties:
+      ApplicationName: starwave-events-platform
+      Description: StarWave Events - Cloud-Based Scalable Platform
+
+Outputs:
+  MediaBucketName:
+    Description: Amazon S3 Media Bucket Name
+    Value: !Ref MediaBucket
+
+  MediaBucketURL:
+    Description: Direct Amazon S3 Bucket URL
+    Value: !Sub "https://${MediaBucket}.s3.${AWS::Region}.amazonaws.com"
+
+  CloudFrontDomain:
+    Description: Amazon CloudFront CDN Domain Name
+    Value: !GetAtt MediaCDN.DomainName
