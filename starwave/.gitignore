@@ -1,0 +1,6 @@
+node_modules/
+.env
+starwave.zip
+starwave.db
+.DS_Store
+*.log
