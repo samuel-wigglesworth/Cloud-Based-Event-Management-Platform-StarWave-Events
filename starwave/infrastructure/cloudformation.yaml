@@ -1,0 +1,401 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: StarWave Events - Cloud-Based Event Management Platform (EC2 + RDS + S3)
+
+Parameters:
+  InstanceType:
+    Type: String
+    Default: t3.micro
+    AllowedValues:
+      - t3.micro
+      - t3.small
+      - t3.medium
+    Description: EC2 instance type for the web application.
+
+  AmiId:
+    Type: AWS::EC2::Image::Id
+    Default: ami-0c55b159cbfafe1f0
+    Description: AMI ID to launch. Must exist in the target region (validated before deploy).
+
+  KeyName:
+    Type: String
+    Default: ''
+    Description: Optional EC2 key pair name for SSH access.
+
+  DBInstanceClass:
+    Type: String
+    Default: db.t3.micro
+    AllowedValues:
+      - db.t3.micro
+      - db.t3.small
+    Description: RDS instance class.
+
+  DBAllocatedStorage:
+    Type: Number
+    Default: 20
+    MinValue: 20
+    MaxValue: 100
+    Description: RDS allocated storage in GB (gp2).
+
+  DBUsername:
+    Type: String
+    Default: starwave
+    Description: RDS master username.
+
+  DBUserPassword:
+    Type: String
+    NoEcho: true
+    Description: RDS master password (alphanumeric recommended).
+
+  SecretKey:
+    Type: String
+    Default: starwave-dev-secret-key
+    NoEcho: true
+    Description: Flask secret key.
+
+  SshLocation:
+    Type: String
+    Default: 0.0.0.0/0
+    Description: IP range allowed to SSH into the instance.
+
+Resources:
+
+  # VPC
+  VPC:
+    Type: AWS::EC2::VPC
+    Properties:
+      CidrBlock: 10.0.0.0/16
+      EnableDnsSupport: true
+      EnableDnsHostnames: true
+      Tags:
+        - Key: Name
+          Value: StarWave VPC
+
+  PublicSubnet:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref VPC
+      CidrBlock: 10.0.1.0/24
+      AvailabilityZone: !Select [0, !GetAZs '']
+      MapPublicIpOnLaunch: true
+      Tags:
+        - Key: Name
+          Value: StarWave Public Subnet
+
+  PublicSubnet2:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref VPC
+      CidrBlock: 10.0.2.0/24
+      AvailabilityZone: !Select [1, !GetAZs '']
+      MapPublicIpOnLaunch: true
+      Tags:
+        - Key: Name
+          Value: StarWave Public Subnet 2
+
+  InternetGateway:
+    Type: AWS::EC2::InternetGateway
+    Properties:
+      Tags:
+        - Key: Name
+          Value: StarWave Internet Gateway
+
+  GatewayAttachment:
+    Type: AWS::EC2::VPCGatewayAttachment
+    Properties:
+      VpcId: !Ref VPC
+      InternetGatewayId: !Ref InternetGateway
+
+  PublicRouteTable:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: !Ref VPC
+      Tags:
+        - Key: Name
+          Value: StarWave Public Route Table
+
+  PublicRoute:
+    Type: AWS::EC2::Route
+    Properties:
+      RouteTableId: !Ref PublicRouteTable
+      DestinationCidrBlock: 0.0.0.0/0
+      GatewayId: !Ref InternetGateway
+
+  PublicSubnetRouteTableAssociation:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref PublicSubnet
+      RouteTableId: !Ref PublicRouteTable
+
+  PublicSubnet2RouteTableAssociation:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref PublicSubnet2
+      RouteTableId: !Ref PublicRouteTable
+
+  # Security groups
+  WebServerSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Allow HTTP/HTTPS inbound and SSH from SshLocation
+      VpcId: !Ref VPC
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 80
+          ToPort: 80
+          CidrIp: 0.0.0.0/0
+        - IpProtocol: tcp
+          FromPort: 443
+          ToPort: 443
+          CidrIp: 0.0.0.0/0
+        - IpProtocol: tcp
+          FromPort: 22
+          ToPort: 22
+          CidrIp: !Ref SshLocation
+      SecurityGroupEgress:
+        - IpProtocol: -1
+          CidrIp: 0.0.0.0/0
+      Tags:
+        - Key: Name
+          Value: StarWave Web Server SG
+
+  DatabaseSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Allow MySQL from web server only
+      VpcId: !Ref VPC
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 3306
+          ToPort: 3306
+          SourceSecurityGroupId: !Ref WebServerSecurityGroup
+      Tags:
+        - Key: Name
+          Value: StarWave Database SG
+
+  # S3 bucket for event media (no explicit name - CloudFormation generates one)
+  MediaBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      AccessControl: Private
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+
+  # S3 bucket for application runtime files (no explicit name - CloudFormation generates one)
+  CodeBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      AccessControl: Private
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+
+  # RDS subnet group (uses public subnet for deploy simplicity)
+  DBSubnetGroup:
+    Type: AWS::RDS::DBSubnetGroup
+    Properties:
+      DBSubnetGroupDescription: StarWave database subnet group
+      SubnetIds:
+        - !Ref PublicSubnet
+        - !Ref PublicSubnet2
+      Tags:
+        - Key: Name
+          Value: StarWave DB Subnet Group
+
+  # RDS database: db.t3.micro, gp2 storage, deletion protection off, no explicit names
+  Database:
+    Type: AWS::RDS::DBInstance
+    Properties:
+      DBInstanceClass: !Ref DBInstanceClass
+      AllocatedStorage: !Ref DBAllocatedStorage
+      StorageType: gp2
+      Engine: mysql
+      MasterUsername: !Ref DBUsername
+      MasterUserPassword: !Ref DBUserPassword
+      DBSubnetGroupName: !Ref DBSubnetGroup
+      VPCSecurityGroups:
+        - !Ref DatabaseSecurityGroup
+      BackupRetentionPeriod: 0
+      DeletionProtection: false
+      PubliclyAccessible: false
+      Tags:
+        - Key: Name
+          Value: StarWave Database
+
+  # IAM role for EC2: SSM + S3 access
+  EC2InstanceRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: ec2.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore
+        - arn:aws:iam::aws:policy/AmazonS3FullAccess
+      Tags:
+        - Key: Name
+          Value: StarWave EC2 Role
+
+  EC2InstanceProfile:
+    Type: AWS::IAM::InstanceProfile
+    Properties:
+      Roles:
+        - !Ref EC2InstanceRole
+
+  # EC2 instance running the application
+  WebServer:
+    Type: AWS::EC2::Instance
+    Properties:
+      InstanceType: !Ref InstanceType
+      ImageId: !Ref AmiId
+      SubnetId: !Ref PublicSubnet
+      SecurityGroupIds:
+        - !Ref WebServerSecurityGroup
+      IamInstanceProfile: !Ref EC2InstanceProfile
+      UserData:
+        Fn::Base64:
+          Fn::Sub:
+            - |
+              #!/bin/bash
+              set -e
+              export DEBIAN_FRONTEND=noninteractive
+              
+              APP_DIR=/opt/starwave
+              TARBALL=/tmp/starwave-app.tar.gz
+              
+              # Install the SSM agent if it is missing (e.g. on Canonical Ubuntu AMIs)
+              if ! command -v amazon-ssm-agent >/dev/null 2>&1 && ! snap list amazon-ssm-agent >/dev/null 2>&1 2>/dev/null; then
+                if command -v apt-get >/dev/null 2>&1; then
+                  apt-get update -y
+                  apt-get install -y snapd
+                  systemctl enable --now snapd.socket 2>/dev/null || true
+                  sleep 5
+                  snap install amazon-ssm-agent --classic
+                elif command -v dnf >/dev/null 2>&1; then
+                  dnf install -y amazon-ssm-agent
+                elif command -v yum >/dev/null 2>&1; then
+                  yum install -y amazon-ssm-agent
+                fi
+              fi
+              
+              # Start the SSM agent
+              if command -v systemctl >/dev/null 2>&1; then
+                systemctl enable --now amazon-ssm-agent 2>/dev/null || true
+                systemctl enable --now snap.amazon-ssm-agent.amazon-ssm-agent.service 2>/dev/null || true
+              fi
+              
+              # Wait for SSM agent to report Online before syncing templates/static
+              echo "Waiting for SSM agent to come online..."
+              until (systemctl is-active --quiet amazon-ssm-agent 2>/dev/null \
+                     || systemctl is-active --quiet snap.amazon-ssm-agent.amazon-ssm-agent.service 2>/dev/null \
+                     || pgrep -x amazon-ssm-agent >/dev/null 2>&1); do
+                echo "SSM agent not ready yet, sleeping..."
+                sleep 5
+              done
+              echo "SSM agent is online."
+              
+              # Install system dependencies
+              if command -v apt-get >/dev/null 2>&1; then
+                apt-get update -y
+                apt-get install -y python3 python3-pip python3-venv git curl awscli
+              elif command -v dnf >/dev/null 2>&1; then
+                dnf install -y python3 python3-pip git curl aws-cli
+              elif command -v yum >/dev/null 2>&1; then
+                yum install -y python3 python3-pip git curl aws-cli
+              fi
+              
+              # Wait for the application code tarball in S3 (uploaded by deploy.py)
+              echo "Waiting for application code in S3 bucket ${CodeBucket}..."
+              until aws s3 ls "s3://${CodeBucket}/starwave-app.tar.gz" >/dev/null 2>&1; do
+                echo "Code not available yet, sleeping..."
+                sleep 10
+              done
+              echo "Code found in S3, downloading..."
+              
+              # Download and deploy every runtime file (app.py, requirements.txt, templates/, static/)
+              aws s3 cp "s3://${CodeBucket}/starwave-app.tar.gz" "$TARBALL"
+              mkdir -p "${APP_DIR}"/{templates,static/css,static/js,uploads}
+              tar -xzf "$TARBALL" -C "${APP_DIR}"
+              
+              # Environment file (CFN substitutes the tokens below)
+              cat > "${APP_DIR}/.env" << 'ENVEOF'
+              DATABASE_URL=${DATABASE_URL}
+              S3_BUCKET=${S3_BUCKET}
+              AWS_REGION=${AWS_REGION}
+              SECRET_KEY=${SECRET_KEY}
+              FLASK_DEBUG=false
+              ENVEOF
+              
+              # Install python dependencies
+              python3 -m pip install -r "${APP_DIR}/requirements.txt"
+              
+              # Create systemd service
+              cat > /etc/systemd/system/starwave.service << 'SVCEOF'
+              [Unit]
+              Description=StarWave Events
+              After=network.target
+              
+              [Service]
+              WorkingDirectory=/opt/starwave
+              EnvironmentFile=/opt/starwave/.env
+              ExecStart=/usr/local/bin/gunicorn --bind 0.0.0.0:80 app:app
+              Restart=always
+              User=root
+              
+              [Install]
+              WantedBy=multi-user.target
+              SVCEOF
+              
+              systemctl daemon-reload
+              systemctl enable starwave
+              systemctl start starwave
+              
+              echo "Starwave deployment complete."
+            - DATABASE_URL:
+                Fn::Join:
+                  - ''
+                  - - 'mysql+pymysql://'
+                    - !Ref DBUsername
+                    - ':'
+                    - !Ref DBUserPassword
+                    - '@'
+                    - !GetAtt Database.Endpoint.Address
+                    - ':'
+                    - !GetAtt Database.Endpoint.Port
+                    - '/starwave'
+              S3_BUCKET: !Ref MediaBucket
+              AWS_REGION: !Ref AWS::Region
+              SECRET_KEY: !Ref SecretKey
+              CodeBucket: !Ref CodeBucket
+              APP_DIR: '/opt/starwave'
+      Tags:
+        - Key: Name
+          Value: StarWave Web Server
+
+Outputs:
+  WebURL:
+    Description: Application URL
+    Value: !Join ['', ['http://', !GetAtt WebServer.PublicDnsName]]
+    Export:
+      Name: StarWaveWebURL
+  MediaBucketName:
+    Description: S3 bucket for event media
+    Value: !Ref MediaBucket
+    Export:
+      Name: StarWaveMediaBucket
+  CodeBucketName:
+    Description: S3 bucket for application runtime files
+    Value: !Ref CodeBucket
+    Export:
+      Name: StarWaveCodeBucket
+  DatabaseEndpoint:
+    Description: RDS endpoint
+    Value: !GetAtt Database.Endpoint.Address

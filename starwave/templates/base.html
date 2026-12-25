@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{% block title %}StarWave Events{% endblock %}</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+    <header class="site-header">
+        <div class="container">
+            <div class="brand">
+                <a href="{{ url_for('index') }}">StarWave Events</a>
+            </div>
+            <nav class="site-nav">
+                <a href="{{ url_for('index') }}">Events</a>
+                {% if session.user_id %}
+                    <a href="{{ url_for('logout') }}">Sign Out ({{ session.username }})</a>
+                {% else %}
+                    <a href="{{ url_for('login') }}">Sign In</a>
+                {% endif %}
+            </nav>
+        </div>
+    </header>
+
+    <main class="container">
+        {% block content %}{% endblock %}
+    </main>
+
+    <footer class="site-footer">
+        <div class="container">
+            <p>StarWave Events Platform &copy; 2027</p>
+        </div>
+    </footer>
+</body>
+</html>

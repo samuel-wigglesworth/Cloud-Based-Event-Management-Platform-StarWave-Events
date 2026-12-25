@@ -1,0 +1,30 @@
+{% extends 'base.html' %}
+
+{% block title %}Health - StarWave Events{% endblock %}
+
+{% block content %}
+<section class="health-check">
+    <div class="health-card">
+        <h2>System Health</h2>
+        <p id="health-status">Checking...</p>
+        <button class="btn" onclick="checkHealth()">Refresh</button>
+        <pre id="health-output"></pre>
+    </div>
+</section>
+<script>
+async function checkHealth() {
+    const status = document.getElementById('health-status');
+    const output = document.getElementById('health-output');
+    status.textContent = 'Checking...';
+    try {
+        const res = await fetch('/health');
+        const data = await res.json();
+        status.textContent = 'Status: ' + data.status + ' | Database: ' + data.database;
+        output.textContent = JSON.stringify(data, null, 2);
+    } catch (err) {
+        status.textContent = 'Health check failed: ' + err.message;
+    }
+}
+checkHealth();
+</script>
+{% endblock %}

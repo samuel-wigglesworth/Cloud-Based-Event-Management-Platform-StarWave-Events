@@ -1,0 +1,43 @@
+{% extends 'base.html' %}
+
+{% block title %}{{ event.title }} - StarWave Events{% endblock %}
+
+{% block content %}
+<section class="event-detail">
+    <div class="event-hero">
+        {% if event.poster_url %}
+        <img src="{{ event.poster_url }}" alt="{{ event.title }}" class="event-hero-image">
+        {% else %}
+        <div class="event-hero-placeholder">
+            <span class="event-hero-letter">{{ event.title[:1] }}</span>
+        </div>
+        {% endif %}
+        <div class="event-hero-overlay">
+            <h1>{{ event.title }}</h1>
+        </div>
+    </div>
+    <div class="event-content">
+        <div class="event-info-grid">
+            <div class="event-info-card">
+                <span class="info-label">Date</span>
+                <span class="info-value">{{ event.date }}</span>
+            </div>
+            <div class="event-info-card">
+                <span class="info-label">Location</span>
+                <span class="info-value">{{ event.location or 'TBD' }}</span>
+            </div>
+        </div>
+        <p class="event-description">{{ event.description }}</p>
+        <div class="event-actions">
+            {% if session.user_id %}
+            <form method="POST" action="{{ url_for('book_event', event_id=event.id) }}">
+                <button type="submit" class="btn btn-primary btn-lg">Book This Event</button>
+            </form>
+            {% else %}
+            <p><a href="{{ url_for('login') }}">Sign in</a> to book this event.</p>
+            {% endif %}
+            <a href="{{ url_for('index') }}" class="btn btn-outline">Back to Events</a>
+        </div>
+    </div>
+</section>
+{% endblock %}
